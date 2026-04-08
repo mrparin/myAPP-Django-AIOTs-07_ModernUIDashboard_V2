@@ -262,3 +262,168 @@ WEB_CONCURRENCY=1
 SITE_URL=https://myapp-django-aiots.onrender.com
 N8N_WEBHOOK_URL=https://your-n8n.com/webhook/xxx
 ```
+
+---
+
+## Deploy บน Ubuntu Server ด้วย Docker Compose
+
+แนวทางนี้เหมาะกับ VPS หรือเครื่อง Ubuntu ที่ติดตั้ง Docker และ Docker Compose plugin แล้ว โดยให้แยก 2 containers:
+
+- `web` สำหรับ Django + Gunicorn
+- `worker` สำหรับ `python manage.py run_mqtt_worker`
+
+โครงนี้ตรงกับสถาปัตยกรรม production ของโปรเจกต์มากกว่าโหมด single-service เพราะลดปัญหา worker ซ้ำและ restart แยกกันได้
+
+### 1. เตรียม server
+
+ถ้ายังไม่มี Git:
+
+```bash
+sudo apt update
+sudo apt install -y git
+```
+
+ตรวจว่า Docker ใช้งานได้:
+
+```bash
+docker --version
+docker compose version
+```
+
+### 2. clone โปรเจกต์ลง server
+
+```bash
+cd /opt
+sudo git clone <your-repo-url> myapp
+sudo chown -R $USER:$USER /opt/myapp
+cd /opt/myapp
+```
+
+### 3. สร้างไฟล์ `.env`
+
+ใช้ `.env.example` เป็นต้นแบบ:
+
+```bash
+cp .env.example .env
+nano .env
+```
+
+ค่าที่ควรแก้ขั้นต่ำ:
+
+```env
+SECRET_KEY=<your-strong-secret>
+DEBUG=False
+ALLOWED_HOSTS=example.com,www.example.com,<server-ip>
+CSRF_TRUSTED_ORIGINS=https://example.com,https://www.example.com
+SITE_URL=https://example.com
+DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<db>
+DB_CONN_MAX_AGE=600
+DB_SSLMODE=require
+RUN_MQTT_IN_WEBSERVICE=False
+MQTT_BROKER=<your-broker>
+MQTT_PORT=1883
+MQTT_USER=
+MQTT_PASSWORD=
+```
+
+ข้อสำคัญ:
+
+- ถ้าใช้ Docker worker แยก ให้คง `RUN_MQTT_IN_WEBSERVICE=False`
+- `DATABASE_URL` ต้องเป็น PostgreSQL เท่านั้น
+- ถ้าใช้โดเมนจริง ต้องใส่ `CSRF_TRUSTED_ORIGINS` เป็น `https://...`
+
+### 4. build และ start containers
+
+```bash
+docker compose build
+docker compose up -d
+```
+
+container `web` จะรันขั้นตอนนี้ให้เองก่อน start Gunicorn:
+
+- `python manage.py migrate --noinput`
+- `python manage.py collectstatic --noinput`
+
+### 5. ตรวจสอบสถานะ
+
+```bash
+docker compose ps
+docker compose logs -f web
+docker compose logs -f worker
+```
+
+สิ่งที่ควรเห็น:
+
+- `web` ขึ้นปกติและ bind ที่ port `8000`
+- `worker` log ว่าเชื่อม MQTT broker สำเร็จ
+
+### 6. เปิดใช้งานผ่าน reverse proxy
+
+ถ้าจะใช้งานจริง แนะนำไม่เปิด port `8000` ตรง ๆ ผ่านอินเทอร์เน็ตนาน ๆ แต่ให้ใช้ Nginx หรือ Caddy หน้า Docker อีกชั้นเพื่อทำ TLS/HTTPS
+
+ตัวอย่าง Nginx ฝั่ง host:
+
+```nginx
+server {
+	server_name example.com www.example.com;
+
+	location / {
+		proxy_pass http://127.0.0.1:8000;
+		proxy_set_header Host $host;
+		proxy_set_header X-Real-IP $remote_addr;
+		proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+		proxy_set_header X-Forwarded-Proto https;
+	}
+}
+```
+
+จากนั้นออก certificate ด้วย Let's Encrypt ตาม flow ปกติของ Nginx/Caddy
+
+### 7. คำสั่งใช้งานประจำวัน
+
+deploy เวอร์ชันใหม่:
+
+```bash
+cd /opt/myapp
+git pull
+docker compose build
+docker compose up -d
+```
+
+restart เฉพาะ worker:
+
+```bash
+docker compose restart worker
+```
+
+เข้า shell ของ web container:
+
+```bash
+docker compose exec web sh
+```
+
+สร้าง superuser:
+
+```bash
+docker compose exec web python manage.py createsuperuser
+```
+
+### 8. Checklist สำหรับ production บน Ubuntu
+
+1. ตั้ง `DEBUG=False`
+2. ใช้ `SECRET_KEY` ใหม่ที่ไม่ซ้ำกับ dev
+3. ตั้ง `ALLOWED_HOSTS` และ `CSRF_TRUSTED_ORIGINS` ให้ตรงโดเมนจริง
+4. ใช้ PostgreSQL ที่เข้าถึงได้จาก server
+5. แยก `worker` ออกจาก `web`
+6. มี reverse proxy + HTTPS หน้า container
+7. เปิดเฉพาะ port ที่จำเป็นใน firewall เช่น `80/443`
+8. ตรวจ log ของ `worker` หลัง deploy ทุกครั้ง
+
+### 9. ไฟล์ที่เพิ่มใน repo สำหรับวิธีนี้
+
+- `Dockerfile`
+- `docker-compose.yml`
+- `docker/web-entrypoint.sh`
+- `.dockerignore`
+
+ใช้ image เดียวกันทั้ง `web` และ `worker` เพื่อลดความซ้ำซ้อนเวลา build และ deploy
