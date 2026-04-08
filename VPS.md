@@ -395,6 +395,29 @@ docker compose build
 docker compose up -d
 ```
 
+ถ้าต้องการสั่ง deploy ด้วยคำสั่งเดียว ใช้สคริปต์ [deploy.sh](deploy.sh) ที่ root ของโปรเจกต์:
+
+```bash
+cd /opt/myapp
+chmod +x deploy.sh
+./deploy.sh
+```
+
+ถ้าจะ deploy branch อื่น:
+
+```bash
+./deploy.sh main
+```
+
+สิ่งที่สคริปต์ทำให้:
+
+- เช็กว่า `git`, `docker`, `.env`, และ `docker-compose.yml` พร้อมใช้งาน
+- ปฏิเสธการ deploy ถ้าใน repo มี uncommitted changes
+- `git fetch --all --prune`
+- `git pull origin <branch>`
+- `docker compose up -d --build --remove-orphans`
+- แสดง `docker compose ps` และ tail log ของ `web` กับ `worker`
+
 restart เฉพาะ worker:
 
 ```bash
