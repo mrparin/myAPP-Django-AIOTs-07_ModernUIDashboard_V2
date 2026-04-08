@@ -344,6 +344,11 @@ container `web` จะรันขั้นตอนนี้ให้เอง�
 - `python manage.py migrate --noinput`
 - `python manage.py collectstatic --noinput`
 
+หมายเหตุ:
+
+- ค่าเริ่มต้นใน `docker-compose.yml` bind web ไว้ที่ `127.0.0.1:8000` เพื่อให้ใช้งานหลัง reverse proxy
+- ถ้าจะทดสอบเข้าเว็บตรงจาก IP ชั่วคราว ให้เปลี่ยนเป็น `8000:8000`
+
 ### 5. ตรวจสอบสถานะ
 
 ```bash
