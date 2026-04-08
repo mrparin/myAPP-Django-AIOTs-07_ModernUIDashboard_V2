@@ -1,0 +1,9 @@
+asgiref==3.11.1
+Django==6.0.3
+sqlparse==0.5.5
+tzdata==2025.3
+paho-mqtt==2.1.0
+requests==2.32.3
+gunicorn==23.0.0
+psycopg[binary]==3.2.13
+whitenoise==6.9.0
